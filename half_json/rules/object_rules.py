@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from half_json._helpers import insert_at, remove_range
 from half_json.diagnosis import ErrorType, ParseContext
 from half_json.rules import FixCandidate
@@ -38,6 +40,18 @@ class InsertMissingColon:
         return ctx.error_type == ErrorType.OBJECT_EXPECT_COLON
 
     def apply(self, ctx: ParseContext) -> FixCandidate | None:
+        # An apparent empty key may be a doubled opening quote. Only remove
+        # it if the second quote starts a complete key followed by a colon.
+        prefix = ctx.input[: ctx.pos].rstrip()
+        if prefix.endswith('""') and prefix[:-2].rstrip().endswith(("{", ",")):
+            start = len(prefix) - 1
+            try:
+                _, end = json.JSONDecoder().raw_decode(ctx.input, start)
+            except json.JSONDecodeError:
+                pass
+            else:
+                if ctx.input[end:].lstrip().startswith(":"):
+                    return FixCandidate(remove_range(ctx.input, start - 1, start), self.name)
         return FixCandidate(insert_at(ctx.input, ":", ctx.pos), self.name)
 
 
